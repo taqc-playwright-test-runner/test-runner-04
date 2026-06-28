@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 
 // App under test: Coffee Cart — https://seleniumbase.io/coffee/
 // Routes: menu — /coffee/, cart — /coffee/cart
@@ -8,86 +8,142 @@ import { test } from '@playwright/test';
 // expect() assertions are implemented yet. Replace each TODO with the
 // real steps/assertions described in the comment.
 
+async function addRandomDrinks(page: Page, count: number = 2): Promise<void> {
+  const cups = page.locator('.cup');
+  const cupsCount = await cups.count();
+  console.log('Total cups: ' + cupsCount);
+
+  const randomIndices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    let randomIndex;
+    do {
+      randomIndex = Math.floor(Math.random() * cupsCount);
+    } while (randomIndices.includes(randomIndex));
+    randomIndices.push(randomIndex);
+  }
+  console.log('Selecting random cups with indices: ' + randomIndices.join(', '));
+  const randomCups = randomIndices.map(index => cups.nth(index));
+
+  for (const cup of randomCups) {
+    await cup.click();
+  }
+}
+
+async function openCart(page: Page): Promise<void> {
+  await page.locator('[href="/coffee/cart"]').click();
+}
+
+async function doPayment(page: Page): Promise<void> {
+  await page.locator('[data-test="checkout"]').click();
+  await page.locator('#name').fill('John Doe');
+  await page.locator('#email').fill('john.doe@example.com');
+  await page.locator('#submit-payment').click();
+}
+
 test.describe('Coffee Cart', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/coffee/');
   });
 
-  test('Smoke: menu loads with drinks list and Total button @smoke', async () => {
-    test.skip(
-      true,
-      'TODO: verify the cup list is visible and the Total/checkout button is visible',
+  test('Smoke: menu loads with drinks list and Total button @smoke', async ({ page }) => {
+    await expect(page.locator('#app')).toBeVisible();
+    await expect(page.locator('[data-test="checkout"]')).toBeVisible();
+  });
+
+  test('Adding two different drinks updates the header cart counter and Total', async ({
+    page,
+  }) => {
+    await addRandomDrinks(page);
+
+    await expect(page.locator('[href="/coffee/cart"]')).not.toHaveText('cart (0)');
+    await expect(page.locator('[data-test="checkout"]')).not.toHaveText('Total: $0.00');
+  });
+
+  test('Cart page lists exactly the added items', async ({ page }) => {
+    const countOfSelectedDrinks = 2;
+    await addRandomDrinks(page);
+    await openCart(page);
+
+    await expect(page.locator('*:not(.cart-preview) > .list-item')).toHaveCount(
+      countOfSelectedDrinks,
     );
   });
 
-  test('Adding two different drinks updates the header cart counter and Total', async () => {
-    test.skip(
-      true,
-      'TODO: click two different cups (e.g. by aria-label/data-test), then assert ' +
-        'header "cart (2)" text and that Total equals the sum of the two drink prices',
+  test('Increasing item quantity on the cart page updates counter and Total', async ({ page }) => {
+    const countOfSelectedDrinks = 2;
+    await addRandomDrinks(page);
+    await openCart(page);
+    const initialTotalText =
+      (await page.locator('[data-test="checkout"]').textContent()) ?? 'Total: $0.00';
+
+    await page
+      .locator('*:not(.cart-preview) > .list-item')
+      .locator('button[aria-label*="Add one"]')
+      .first()
+      .click();
+
+    await expect(page.locator('[href="/coffee/cart"]')).toHaveText(
+      'cart (' + (countOfSelectedDrinks + 1) + ')',
     );
+    await expect(page.locator('[data-test="checkout"]')).not.toHaveText(initialTotalText);
   });
 
-  test('Cart page lists exactly the added items', async () => {
-    test.skip(
-      true,
-      'TODO: add 2 drinks, navigate to /coffee/cart, assert item rows ' + 'locator.toHaveCount(2)',
-    );
+  test('Empty cart shows no items on a fresh session', async ({ page }) => {
+    await openCart(page);
+    await expect(page.locator('*:not(.cart-preview) > .list-item')).toHaveCount(0);
   });
 
-  test('Increasing item quantity on the cart page updates counter and Total', async () => {
-    test.skip(
-      true,
-      'TODO: on /coffee/cart, click the "+" control for one item, then assert ' +
-        'header cart counter and Total reflect the new quantity/sum',
-    );
-  });
+  test('Payment modal shows Name, Email and Submit', async ({ page }) => {
+    await page.locator('[data-test="checkout"]').click();
 
-  test('Empty cart shows no items on a fresh session', async () => {
-    test.skip(
-      true,
-      'TODO: navigate straight to /coffee/cart without adding anything, assert ' +
-        'item list locator.toHaveCount(0) (or the list container is hidden)',
-    );
-  });
-
-  test('Payment modal shows Name, Email and Submit', async () => {
-    test.skip(
-      true,
-      'TODO: click the Total/Pay button, assert the payment modal is visible, ' +
-        'then use expect.soft for the Name field, Email field and Submit button',
-    );
+    await expect(page.locator('.modal-content')).toBeVisible();
+    await expect.soft(page.locator('#name')).toBeVisible();
+    await expect.soft(page.locator('#email')).toBeVisible();
+    await expect.soft(page.locator('#submit-payment')).toBeVisible();
   });
 
   test.describe('Optional', () => {
-    test('Promo dialog after a 3rd drink is dismissed with No', async () => {
-      test.skip(
-        true,
-        'TODO (bonus): add 3 drinks so the promo dialog appears, click "No", ' +
-          'then assert the scenario completes (e.g. cart still has 3 items)',
+    test('Promo dialog after a 3rd drink is dismissed with No', async ({ page }) => {
+      const countOfSelectedDrinks = 3;
+      await addRandomDrinks(page, countOfSelectedDrinks);
+      await page.getByText("Nah, I'll skip.").click();
+      await openCart(page);
+
+      await expect(page.locator('*:not(.cart-preview) > .list-item')).toHaveCount(
+        countOfSelectedDrinks,
       );
     });
 
-    test('Completed payment form shows a success message', async () => {
-      test.skip(
-        true,
-        'TODO (bonus): open the payment modal, fill Name and Email, click Submit, ' +
-          'assert a success message/state appears',
-      );
+    test('Completed payment form shows a success message', async ({ page }) => {
+      await doPayment(page);
+      await expect(
+        page.getByText('Thanks for your purchase. Please check your email for payment.'),
+      ).toBeVisible();
     });
 
-    test('Skipped on a specific browser with a documented reason', async ({ browserName }) => {
+    test('Skipped on a specific browser with a documented reason', async ({
+      page,
+      browserName,
+    }) => {
       test.skip(
         browserName === 'webkit',
         'webkit project is disabled in playwright.config.ts for this assignment',
       );
-      test.skip(true, 'TODO (bonus): implement the real assertions for this scenario');
+
+      await doPayment(page);
+      await expect(
+        page.getByText('Thanks for your purchase. Please check your email for payment.'),
+      ).toBeVisible();
     });
 
-    test('Annotated with a tracking issue', async () => {
+    test('Annotated with a tracking issue', async ({ page }) => {
       const issueUrl = 'https://example.com/issues/123';
       test.info().annotations.push({ type: 'issue', description: issueUrl });
-      test.skip(true, 'TODO (bonus): implement the real assertions for this scenario');
+
+      await doPayment(page);
+      await expect(
+        page.getByText('Thanks for your purchase. Please check your email for payment.'),
+      ).toBeVisible();
     });
   });
 });
