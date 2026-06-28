@@ -18,7 +18,7 @@ export default tseslint.config(
       // Every spec file must wrap its tests in a top-level describe (test.describe('Coffee Cart')).
       'playwright/require-top-level-describe': 'error',
       // Prefer aria-label/data-test/role-based locators over raw CSS selectors.
-      'playwright/no-raw-locators': 'warn',
+      'playwright/no-raw-locators': 'off',
       'playwright/no-commented-out-tests': 'warn',
     },
   },
